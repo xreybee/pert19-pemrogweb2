@@ -40,12 +40,20 @@ body { background: white; padding: 0; }
                     <option value="tersedia" @selected($filter === 'tersedia')>Buku Tersedia</option>
                     <option value="habis" @selected($filter === 'habis')>Buku Habis</option>
                 </select>
+                <label for="q">Cari Buku</label>
+                <input id="q" name="q" type="search" value="{{ $keyword }}" maxlength="100">
+                <label for="sort">Urutkan</label>
+                <select id="sort" name="sort">
+                    <option value="id" @selected($sort === 'id')>ID</option>
+                    <option value="judul_buku" @selected($sort === 'judul_buku')>Judul</option>
+                    <option value="stok" @selected($sort === 'stok')>Stok</option>
+                </select>
                 <button class="btn btn-filter">Terapkan Filter</button>
             </form>
             <div>
-                <a class="btn btn-preview" target="_blank" rel="noopener" href="{{ route('perpus.laporan.pdf', ['filter' => $filter, 'mode' => 'stream']) }}">Preview PDF</a>
-                <a class="btn btn-pdf" href="{{ route('perpus.laporan.pdf', ['filter' => $filter]) }}">Download PDF</a>
-                <a class="btn btn-excel" href="{{ route('perpus.laporan.excel', ['filter' => $filter]) }}">Export Excel (CSV)</a>
+                <a class="btn btn-preview" target="_blank" rel="noopener" href="{{ route('perpus.laporan.pdf', ['filter' => $filter, 'q' => $keyword, 'sort' => $sort, 'mode' => 'stream']) }}">Preview PDF</a>
+                <a class="btn btn-pdf" href="{{ route('perpus.laporan.pdf', ['filter' => $filter, 'q' => $keyword, 'sort' => $sort]) }}">Download PDF</a>
+                <a class="btn btn-excel" href="{{ route('perpus.laporan.excel', ['filter' => $filter, 'q' => $keyword, 'sort' => $sort]) }}">Export Excel (CSV)</a>
                 <button class="btn btn-print" type="button" onclick="window.print()">Cetak Langsung</button>
             </div>
         </div>

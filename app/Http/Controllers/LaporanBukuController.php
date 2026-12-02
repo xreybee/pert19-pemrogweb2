@@ -16,7 +16,17 @@ class LaporanBukuController extends Controller
             'habis' => 'Buku Habis',
             default => 'Semua Buku',
         };
-        $query = Buku::query()->orderBy('id');
+        $input = $request->validate(['q' => 'nullable|string|max:100']);
+        $keyword = $input['q'] ?? '';
+        $sort = $request->query('sort');
+        $sort = in_array($sort, ['id', 'judul_buku', 'stok'], true) ? $sort : 'id';
+        $query = Buku::query()->orderBy($sort);
+        if ($keyword !== '') {
+            $pattern = '%'.$keyword.'%';
+            $query->where(function ($subQuery) use ($pattern) {
+                $subQuery->where('judul_buku', 'like', $pattern)->orWhere('kode_buku', 'like', $pattern);
+            });
+        }
         if ($filter === 'tersedia') {
             $query->where('stok', '>', 0);
         } elseif ($filter === 'habis') {
@@ -30,6 +40,8 @@ class LaporanBukuController extends Controller
         return [
             'buku' => $buku,
             'filter' => $filter,
+            'keyword' => $keyword,
+            'sort' => $sort,
             'label' => $label,
             'tanggal' => now()->format('d/m/Y'),
             'rekap' => [

@@ -1,123 +1,84 @@
-# Laporan Tugas Pertemuan 16 — E-Perpustakaan Kampus
+# Pertemuan 19 · Laporan Audit E-Perpustakaan
 
-Mata kuliah Pemrograman Web 2. Modul Teknik Pengujian dan Debugging pada Aplikasi Web karya Septa, S.Kom., M.Kom.
+PHP 8.4.27, Laravel 12.74.0, DomPDF 3.1.2. Basis data MariaDB lv_tugas19. Halaman utama mengarah ke http://127.0.0.1:8119/perpus/katalog-api. Laporan terlindungi di /perpus/laporan, /perpus/laporan/pdf, dan /perpus/laporan/excel. Katalog, detail /perpus/buku/{id}, CRUD /api/buku, logging, halaman 404 dan ekspor diteruskan dari tugas 17.
 
-## Identitas dan tujuan
+## Tujuan dan ruang lingkup
 
-Proyek Laravel 12.74.0 dengan PHP 8.4.27 di LARAVEL/pert16/tugas. Basis data lokal menggunakan MariaDB lv_tugas16 dengan lima buku yang dipindahkan dari SQLite. Bukti pengujian awal di bawah dicatat sebelum perpindahan. Proyek ini melanjutkan katalog buku tugas Pertemuan 15. Pengujian bertujuan memastikan input stok tidak wajar ditolak dengan respons yang jelas, pencatatan tetap berjalan, dan buku yang tidak ditemukan menghasilkan 404.
+Audit meninjau pengambilan data, input pengguna, rendering Blade dan DOM, mass assignment, konfigurasi sesi, pembatasan laporan, serta penanganan kegagalan database di salinan lokal. Tabel ini menggunakan format usulan karena bagian tugas menyebut Lembar Kerja Mahasiswa tanpa menyediakan templat kolom tersendiri. Pemeriksaan memakai telaah source, feature test SQLite dalam memori, HTTP lokal, dan inspeksi DOM Chrome. Input uji terdiri dari karakter kutip dan teks markup inert.
 
-## Metode
+## Lembar kerja
 
-- Jalankan dua permintaan pada salinan awal sebelum perbaikan. Uji penyimpanan memakai transaksi yang di-rollback.
-- Jalankan feature test terhadap SQLite dalam memori. Guard memeriksa driver dan nama database sebelum RefreshDatabase bekerja.
-- Jalankan server Artisan di 127.0.0.1:8116. Buka katalog, klik Detail dan tautan halaman buku di Chrome, lalu periksa 404 kustom. Kirim ulang permintaan HTTP kasus batas dan baca storage/logs/laravel.log.
+| Pemeriksaan | Lokasi dan temuan awal | Perbaikan atau kontrol | Hasil yang diharapkan |
+|---|---|---|---|
+| Rendering | public/academic-api.js baris 102 dan 119 sudah menggunakan textContent. Blade detail memakai output escaped. | Pertahankan escaping dan uji dua bidang teks. | Tanda kurung sudut terlihat sebagai teks, tanpa elemen baru di DOM. |
+| Pencarian | LaporanBukuController memakai orderBy dengan kolom tetap. Pencarian katalog sebelumnya hanya di browser. | Pencarian laporan memakai validasi, kelompok kondisi Eloquent dan whitelist sort. PDF dan CSV menerima kueri yang sama. | Apostrof diperlakukan sebagai bagian nama. Urutan asing kembali ke id. |
+| Kesalahan database | bootstrap/app.php sebelumnya memilih format JSON tanpa respons generik khusus QueryException. Dengan APP_DEBUG=true detail diagnostik berpotensi tampil. | Gunakan APP_DEBUG=false, pisahkan detail log dari respons, dan gunakan 500 generik. | Respons web dan API memakai pesan generik. |
+| Mass assignment | Buku.php sudah memiliki fillable. BukuApiController.php baris 115 pada baseline mengisi model dari data tervalidasi. | Pertahankan kontrol dan uji id tambahan. | ID tetap ditentukan database. |
+| CSRF | Rute web katalog, detail dan laporan menggunakan GET. Perubahan buku melalui API stateless. | CSRF relevan pada form komentar latihan dan diverifikasi terpisah di sana. | POST tanpa token ke form komentar mendapat 419. |
+| Sesi dan kredensial | config/session.php baris 185 memakai HttpOnly dan baris 202 memakai SameSite=Lax. ReportAdminSeeder memakai Hash::make. | Pertahankan default cookie lokal HTTP. Pada lingkungan HTTPS, aktifkan Secure. | Cookie dapat dipakai pada localhost. |
+| Otorisasi | routes/web.php memakai auth.basic dan can:export-reports. | Verifikasi pembatasan laporan dan ekspor. HTTP Basic mengandalkan autentikasi Laravel. Aplikasi memakai akses Basic untuk laporan dan tidak menyediakan halaman login atau logout tersendiri. | Tamu menerima 401 dan akun biasa menerima 403. |
+| Risiko tersisa | CRUD API stateless proyek dasar tersedia untuk klien lokal tanpa autentikasi. | Risiko dicatat dalam batas audit. | Baseline tetap kompatibel untuk praktikum lokal. |
 
-## Implementasi MVC dan error handling
+## Sebelum dan sesudah
 
-BukuApiController memvalidasi atribut dan memastikan stok merupakan integer atau string integer dari formulir. Aturan required, integer, min dan max menangani nilai kosong, bukan angka, negatif, serta nilai yang melampaui batas. PATCH dapat mengabaikan stok jika kolom tersebut tidak dikirim. Controller melempar Exception ketika stok tidak wajar. Catch mencatat konteks di log dan mengembalikan JSON 422 dengan errors.stok. Kode duplikat ditolak oleh validasi unique dan benturan indeks unik saat penyimpanan juga dipetakan ke 422. Model Buku tetap menggunakan Eloquent.
+Sebelumnya pencarian laporan berawal dari Buku::query()->orderBy('id'). Sekarang q lolos validasi sebagai string sebelum menjadi nilai parameter dalam kondisi where dan orWhere. Hanya id, judul_buku dan stok bisa dipakai untuk orderBy. Sebelumnya konfigurasi exception memakai shouldRenderJsonWhen. Sekarang QueryException juga dipetakan ke respons generik, sementara log Laravel tetap merekam detail diagnostik.
 
-BukuController mencari buku dengan parameter ID dan meneruskan model ke perpus_detail_buku.blade.php. Jika buku tidak ditemukan, abort(404) memicu errors/404.blade.php. API detail buku yang tidak ditemukan tetap menggunakan format status, pesan, dan data. Handler di bootstrap/app.php memastikan error framework pada /api menghasilkan JSON. Lingkungan lokal memakai APP_DEBUG=false agar respons framework tidak memuat stack trace.
+File audit yang dibuat atau diubah meliputi LaporanBukuController.php, bootstrap/app.php, laporan_buku.blade.php, errors/500.blade.php, SecurityAuditTest.php, .env.example dan konfigurasi lokal .env. DomPDF dan empat migrasi standar/katalog diwarisi dari tugas 17. Artefak uji tersimpan di bukti.
 
-## Temuan debugging
+## Keterbatasan dan kesimpulan
 
-| No | Nama fitur | URL atau skenario uji | Jenis error dan penyebab | Solusi atau perbaikan kode | Status hasil uji |
-|---|---|---|---|---|---|
-| 1 | Penyimpanan stok | POST /api/buku dengan stok true | Kesalahan validasi tipe. Aturan integer memakai FILTER_VALIDATE_INT bawaan, sehingga true lolos sebagai 1. Uji awal menghasilkan 201. | Periksa jenis nilai sebelum penyimpanan, lempar pengecualian, catat error, dan kembalikan 422. | PASS. Uji boolean, kosong, negatif, teks, dan pecahan memeriksa 422 dan log. |
-| 2 | Respons untuk URL API asing | GET /api/rute-tidak-terdaftar tanpa Accept JSON | Negosiasi respons. Rute tidak cocok sehingga controller tidak berjalan. Handler bawaan mengembalikan HTML karena request tidak meminta JSON. | Tentukan format JSON berdasarkan prefix api melalui shouldRenderJsonWhen. | PASS. HTTP 404 dengan Content-Type application/json. |
+Temuan menunjukkan kontrol yang diuji bekerja untuk skenario di laporan. Pemeriksaan difokuskan pada localhost dengan input defensif inert. Cakupan tidak mencakup simulasi eksploitasi, konfigurasi TLS nyata atau sistem produksi. Penggunaan HTTP Basic pada localhost memakai akun laporan dari .env. Jalankan php artisan serve --host=127.0.0.1 --port=8119 dari folder ini.
 
-### Kode sebelum dan sesudah
+## Pemeriksaan browser
 
-**Temuan 1.** Sebelumnya tipe stok hanya diperiksa dengan aturan berikut.
+Chrome membaca teks judul dan penulis yang mengandung markup inert dari DOM, lalu memeriksa ketiadaan elemen b dan em yang berasal dari dua nilai tersebut. Bukti tampilan tersedia di bukti/escaping-detail.png. Pencarian O’Connor menampilkan satu buku uji dan D’Angelo menampilkan hasil kosong. Parameter urutan asing memakai id. Bukti pencarian tersedia di bukti/pencarian-literal.png. Input id tambahan diabaikan. Skenario pengujian mock kegagalan database memverifikasi respons HTTP 500 generik meski mode debug saat pengujian diaktifkan.
 
-    'stok' => "$presence|integer|min:0|max:4294967295",
-    // Setelah validasi, langsung simpan
-    $item->fill($validator->validated())->save();
+## Output pengujian aktual
 
-Pemeriksaan tipe ditambahkan di dalam try, sebelum penyimpanan. Catch menggabungkan pesan dengan kesalahan validasi lainnya.
-
-    $stok = $request->input('stok');
-    if ($stok !== null && !is_int($stok) && !is_string($stok)) {
-        throw new \Exception('Stok harus berupa bilangan bulat.');
-    }
-
-**Temuan 2.** Sebelumnya blok withExceptions kosong. Sesudah perbaikan, handler memilih JSON untuk jalur API atau jika klien meminta JSON.
-
-    $exceptions->shouldRenderJsonWhen(
-        fn (Request $request) => $request->is('api', 'api/*') || $request->expectsJson()
-    );
-
-## Menjalankan proyek
-
-Dari folder ini jalankan php artisan serve --host=127.0.0.1 --port=8116. Jika menyiapkan ulang di mesin lain, jalankan composer install, salin .env.example ke .env, siapkan database MariaDB lv_tugas16, lalu jalankan php artisan key:generate dan php artisan migrate --seed.
-
-| Metode | Rute | Fungsi |
-|---|---|---|
-| GET | / | Arahkan ke katalog |
-| GET | /perpus/katalog-api | Katalog buku |
-| GET | /perpus/buku/{id} | Halaman detail buku |
-| GET, POST | /api/buku | Daftar dan tambah buku |
-| GET, PUT, PATCH, DELETE | /api/buku/{buku} | Detail, ganti, ubah sebagian, atau hapus buku |
-| GET | /up | Status aplikasi Laravel |
-
-## Kesimpulan
-
-Kasus stok tidak wajar menghasilkan HTTP 422 tanpa mengubah data. Kasus buku hilang menampilkan 404 yang sesuai untuk web dan API. Pengujian juga menegaskan CRUD, penolakan kode duplikat, dan pemuatan katalog.
-
-## Bukti eksekusi
-
-### Uji awal
-
-    POST stok=true: HTTP 201 hasil_stok=1
-    GET /api/rute-tidak-terdaftar tanpa Accept: HTTP 404 text/html; charset=utf-8
+### php artisan test --filter=SecurityAuditTest --do-not-cache-result
 
 
-### php artisan test --filter=PerpustakaanTest --do-not-cache-result
 
-    PASS  Tests\Feature\PerpustakaanTest
-      ✓ positive katalog dan detail buku                                                                            10.37s
-      ✓ exception stok ditangani dan dicatat with data set "negatif"                                                 2.48s
-      ✓ exception stok ditangani dan dicatat with data set "kosong"                                                  0.20s
-      ✓ exception stok ditangani dan dicatat with data set "teks"                                                    0.20s
-      ✓ exception stok ditangani dan dicatat with data set "boolean"                                                 0.24s
-      ✓ exception stok ditangani dan dicatat with data set "pecahan"                                                 0.23s
-      ✓ negative detail web dan api menghasilkan 404                                                                 0.25s
-      ✓ kode duplikat ditolak dan stok update tidak berubah                                                          0.47s
-    
-      Tests:    8 passed (50 assertions)
-      Duration: 24.45s
+       PASS  Tests\Feature\SecurityAuditTest
+      ✓ judul dan penulis dirender sebagai teks dan id tambahan diabaikan                                           11.83s
+      ✓ pencarian dan urutan laporan dibatasi                                                                        3.50s
+      ✓ error database tidak membocorkan detail                                                                      1.59s
+      ✓ tamu dan pengguna biasa tidak bisa mengekspor                                                                0.77s
 
+      Tests:    4 passed (22 assertions)
+      Duration: 28.01s
 
 ### php artisan test --do-not-cache-result
 
     PASS  Tests\Unit\ExampleTest
-      ✓ that true is true                                                                                            0.05s
-    
+      ✓ that true is true                                                                                            0.09s
+
        PASS  Tests\Feature\ExampleTest
-      ✓ client and crud                                                                                              2.81s
-      ✓ validation without accept header                                                                             0.17s
-    
+      ✓ client and crud                                                                                              2.23s
+      ✓ validation without accept header                                                                             0.21s
+
+       PASS  Tests\Feature\LaporanBukuTest
+      ✓ akses laporan dan ekspor dibatasi                                                                            0.75s
+      ✓ filter rekap pdf dan csv                                                                                    17.37s
+
        PASS  Tests\Feature\PerpustakaanTest
-      ✓ positive katalog dan detail buku                                                                             0.51s
-      ✓ exception stok ditangani dan dicatat with data set "negatif"                                                 0.46s
-      ✓ exception stok ditangani dan dicatat with data set "kosong"                                                  0.21s
-      ✓ exception stok ditangani dan dicatat with data set "teks"                                                    0.18s
-      ✓ exception stok ditangani dan dicatat with data set "boolean"                                                 0.13s
-      ✓ exception stok ditangani dan dicatat with data set "pecahan"                                                 0.12s
-      ✓ negative detail web dan api menghasilkan 404                                                                 0.15s
-      ✓ kode duplikat ditolak dan stok update tidak berubah                                                          0.22s
-    
-      Tests:    11 passed (81 assertions)
-      Duration: 6.20s
+      ✓ positive katalog dan detail buku                                                                             0.15s
+      ✓ exception stok ditangani dan dicatat with data set "negatif"                                                 1.37s
+      ✓ exception stok ditangani dan dicatat with data set "kosong"                                                  0.13s
+      ✓ exception stok ditangani dan dicatat with data set "teks"                                                    0.09s
+      ✓ exception stok ditangani dan dicatat with data set "boolean"                                                 0.11s
+      ✓ exception stok ditangani dan dicatat with data set "pecahan"                                                 0.18s
+      ✓ negative detail web dan api menghasilkan 404                                                                 0.27s
+      ✓ kode duplikat ditolak dan stok update tidak berubah                                                          0.14s
 
 
-### Chrome dan HTTP
+       PASS  Tests\Feature\SecurityAuditTest
+      ✓ judul dan penulis dirender sebagai teks dan id tambahan diabaikan                                            0.14s
+      ✓ pencarian dan urutan laporan dibatasi                                                                        0.18s
+      ✓ error database tidak membocorkan detail                                                                      0.10s
+      ✓ tamu dan pengguna biasa tidak bisa mengekspor                                                                0.11s
 
-    BROWSER PASS: katalog 5 buku dan tautan detail
-    BROWSER PASS: halaman 404 kustom
-    HTTP PASS: stok boolean 422, rute API asing 404 JSON
+      Tests:    17 passed (126 assertions)
+      Duration: 24.60s
 
-
-### storage/logs/laravel.log
-
-    [2026-12-02 08:44:50] local.ERROR: Stok buku tidak valid. {"buku_id":null,"metode":"POST"}
-
+Catatan log aplikasi lokal diperiksa setelah uji HTTP. Entri local.ERROR yang tercatat: 0. Pengujian otomatis menulis log ke stderr.
